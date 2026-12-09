@@ -8,7 +8,7 @@ from app.core.audit import build_field_diff, record_audit_log
 from app.core.dependencies import get_current_gym_id
 from app.core.permissions import GymRole, Permission, require_permissions
 from app.db.database import get_db
-from app.models import Expense
+from app.models import Expense, GymUser
 from app.schemas.expense import (
     ExpenseCreate,
     ExpenseResponse,
@@ -19,6 +19,32 @@ router = APIRouter(
     prefix="/expenses",
     tags=["Expenses"],
 )
+
+
+def require_owner_expense_approval(
+    current_user: dict = Depends(require_permissions(Permission.EXPENSES_APPROVE)),
+):
+    if current_user.get("role") != GymRole.OWNER.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only gym owners may approve or reject expenses",
+        )
+    return current_user
+
+
+def _require_gym_actor(db: Session, gym_id: UUID, current_user: dict) -> UUID:
+    user_id = current_user["user"].id
+    membership = db.query(GymUser.id).filter(
+        GymUser.user_id == user_id,
+        GymUser.gym_id == gym_id,
+        GymUser.is_active.is_(True),
+    ).first()
+    if not membership:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The acting user is not an active member of this gym",
+        )
+    return user_id
 
 
 @router.post(
@@ -32,6 +58,7 @@ def create_expense(
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(require_permissions(Permission.EXPENSES_CREATE)),
 ):
+    actor_id = _require_gym_actor(db, gym_id, current_user)
     expense = Expense(
         gym_id=gym_id,
         title=data.title,
@@ -40,7 +67,7 @@ def create_expense(
         description=data.description,
         expense_date=data.expense_date,
         status="pending",
-        created_by=current_user["user"].id,
+        created_by=actor_id,
     )
 
     db.add(expense)
@@ -49,7 +76,7 @@ def create_expense(
     record_audit_log(
         db=db,
         gym_id=gym_id,
-        user_id=current_user["user"].id,
+        user_id=actor_id,
         action="EXPENSE_CREATED",
         entity_type="expense",
         entity_id=expense.id,
@@ -58,6 +85,8 @@ def create_expense(
             "title": expense.title,
             "category": expense.category,
             "amount": expense.amount,
+            "description": expense.description,
+            "expense_date": expense.expense_date,
             "status": expense.status,
         },
     )
@@ -147,6 +176,7 @@ def update_expense(
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(require_permissions(Permission.EXPENSES_UPDATE)),
 ):
+    actor_id = _require_gym_actor(db, gym_id, current_user)
     expense = db.query(Expense).filter(
         Expense.id == expense_id,
         Expense.gym_id == gym_id,
@@ -192,7 +222,7 @@ def update_expense(
     record_audit_log(
         db=db,
         gym_id=gym_id,
-        user_id=current_user["user"].id,
+        user_id=actor_id,
         action="EXPENSE_UPDATED",
         entity_type="expense",
         entity_id=expense.id,
@@ -214,13 +244,14 @@ def approve_expense(
     expense_id: UUID,
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
-    current_user: dict = Depends(require_permissions(Permission.EXPENSES_APPROVE)),
+    current_user: dict = Depends(require_owner_expense_approval),
 ):
+    actor_id = _require_gym_actor(db, gym_id, current_user)
     expense = db.query(Expense).filter(
         Expense.id == expense_id,
         Expense.gym_id == gym_id,
         Expense.is_deleted.is_(False),
-    ).first()
+    ).with_for_update().first()
 
     if not expense:
         raise HTTPException(
@@ -228,26 +259,31 @@ def approve_expense(
             detail="Expense not found",
         )
 
-    if expense.status == "approved":
+    if expense.status != "pending":
         raise HTTPException(
-            status_code=409,
-            detail="Expense is already approved",
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot approve an expense with status '{expense.status}'",
         )
 
     old_status = expense.status
     expense.status = "approved"
-    expense.approved_by = current_user["user"].id
-    expense.approved_at = datetime.now(timezone.utc)
+    approved_at = datetime.now(timezone.utc)
+    expense.approved_by = actor_id
+    expense.approved_at = approved_at
 
     record_audit_log(
         db=db,
         gym_id=gym_id,
-        user_id=current_user["user"].id,
+        user_id=actor_id,
         action="EXPENSE_APPROVED",
         entity_type="expense",
         entity_id=expense.id,
         description=f"Approved expense: {expense.title}",
-        changes={"status": {"old": old_status, "new": "approved"}},
+        changes={
+            "status": {"old": old_status, "new": "approved"},
+            "approved_by": {"old": None, "new": actor_id},
+            "approved_at": {"old": None, "new": approved_at},
+        },
     )
 
     db.commit()
@@ -263,13 +299,14 @@ def reject_expense(
     expense_id: UUID,
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
-    current_user: dict = Depends(require_permissions(Permission.EXPENSES_APPROVE)),
+    current_user: dict = Depends(require_owner_expense_approval),
 ):
+    actor_id = _require_gym_actor(db, gym_id, current_user)
     expense = db.query(Expense).filter(
         Expense.id == expense_id,
         Expense.gym_id == gym_id,
         Expense.is_deleted.is_(False),
-    ).first()
+    ).with_for_update().first()
 
     if not expense:
         raise HTTPException(
@@ -277,21 +314,19 @@ def reject_expense(
             detail="Expense not found",
         )
 
-    if expense.status == "rejected":
+    if expense.status != "pending":
         raise HTTPException(
-            status_code=409,
-            detail="Expense is already rejected",
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot reject an expense with status '{expense.status}'",
         )
 
     old_status = expense.status
     expense.status = "rejected"
-    expense.approved_by = current_user["user"].id
-    expense.approved_at = datetime.now(timezone.utc)
 
     record_audit_log(
         db=db,
         gym_id=gym_id,
-        user_id=current_user["user"].id,
+        user_id=actor_id,
         action="EXPENSE_REJECTED",
         entity_type="expense",
         entity_id=expense.id,
@@ -311,6 +346,7 @@ def delete_expense(
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(require_permissions(Permission.EXPENSES_DELETE)),
 ):
+    actor_id = _require_gym_actor(db, gym_id, current_user)
     expense = db.query(Expense).filter(
         Expense.id == expense_id,
         Expense.gym_id == gym_id,
@@ -324,18 +360,23 @@ def delete_expense(
         )
 
     expense.is_deleted = True
-    expense.deleted_by = current_user["user"].id
-    expense.deleted_at = datetime.now(timezone.utc)
+    expense.deleted_by = actor_id
+    deleted_at = datetime.now(timezone.utc)
+    expense.deleted_at = deleted_at
 
     record_audit_log(
         db=db,
         gym_id=gym_id,
-        user_id=current_user["user"].id,
+        user_id=actor_id,
         action="EXPENSE_DELETED",
         entity_type="expense",
         entity_id=expense.id,
         description=f"Soft-deleted expense: {expense.title}",
-        changes={"is_deleted": {"old": False, "new": True}},
+        changes={
+            "is_deleted": {"old": False, "new": True},
+            "deleted_by": {"old": None, "new": actor_id},
+            "deleted_at": {"old": None, "new": deleted_at},
+        },
     )
 
     db.commit()

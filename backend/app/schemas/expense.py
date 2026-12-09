@@ -17,6 +17,8 @@ class ExpenseCreate(BaseModel):
     description: str | None = None
     expense_date: datetime
 
+    model_config = ConfigDict(extra="forbid")
+
 
 class ExpenseUpdate(BaseModel):
     title: str | None = Field(
@@ -37,6 +39,8 @@ class ExpenseUpdate(BaseModel):
     )
     description: str | None = None
     expense_date: datetime | None = None
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class ExpenseResponse(BaseModel):
