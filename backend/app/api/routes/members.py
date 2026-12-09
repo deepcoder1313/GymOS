@@ -12,7 +12,7 @@ from app.schemas.member import (
     MemberResponse,
 )
 from app.core.dependencies import get_current_gym_id
-from app.core.permissions import require_roles
+from app.core.permissions import Permission, has_permission, require_permissions
 
 
 router = APIRouter(
@@ -51,7 +51,7 @@ def create_member(
     member_data: MemberCreate,
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
+        require_permissions(Permission.MEMBERS_WRITE)
     ),
     db: Session = Depends(get_db),
 ):
@@ -83,7 +83,7 @@ def create_member(
 def get_members(
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
+        require_permissions(Permission.MEMBERS_READ)
     ),
     db: Session = Depends(get_db),
 ):
@@ -101,7 +101,7 @@ def get_member(
     member_id: UUID,
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
+        require_permissions(Permission.MEMBERS_READ)
     ),
     db: Session = Depends(get_db),
 ):
@@ -126,7 +126,7 @@ def update_member(
     member_data: MemberUpdate,
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
+        require_permissions(Permission.MEMBERS_WRITE)
     ),
     db: Session = Depends(get_db),
 ):
@@ -143,17 +143,59 @@ def update_member(
 
     update_data = member_data.model_dump(exclude_unset=True)
 
+    if "is_active" in update_data and update_data["is_active"] is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="is_active cannot be null",
+        )
+
+    status_changed = (
+        "is_active" in update_data
+        and update_data["is_active"] != member.is_active
+    )
+    if status_changed and not has_permission(
+        current_user.get("role", ""),
+        Permission.MEMBERS_DEACTIVATE,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You don't have permission to change member status",
+        )
+
+    profile_fields = set(update_data) - {"is_active"}
+
     for key, value in update_data.items():
         setattr(member, key, value)
 
-    create_audit_log(
-        db=db,
-        gym_id=gym_id,
-        user_id=current_user["user"].id,
-        action="MEMBER_UPDATED",
-        entity_id=member.id,
-        description=f"Updated member: {member.full_name}",
-    )
+    if status_changed:
+        if profile_fields:
+            create_audit_log(
+                db=db,
+                gym_id=gym_id,
+                user_id=current_user["user"].id,
+                action="MEMBER_UPDATED",
+                entity_id=member.id,
+                description=f"Updated member: {member.full_name}",
+            )
+        status_action = "MEMBER_REACTIVATED" if member.is_active else "MEMBER_DEACTIVATED"
+        status_description = "Reactivated" if member.is_active else "Deactivated"
+        create_audit_log(
+            db=db,
+            gym_id=gym_id,
+            user_id=current_user["user"].id,
+            action=status_action,
+            entity_id=member.id,
+            description=f"{status_description} member: {member.full_name}",
+        )
+    else:
+        create_audit_log(
+            db=db,
+            gym_id=gym_id,
+            user_id=current_user["user"].id,
+            action="MEMBER_UPDATED",
+            entity_id=member.id,
+            description=f"Updated member: {member.full_name}",
+        )
 
     db.commit()
     db.refresh(member)
@@ -167,7 +209,7 @@ def delete_member(
     member_id: UUID,
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager")
+        require_permissions(Permission.MEMBERS_DEACTIVATE)
     ),
     db: Session = Depends(get_db),
 ):
