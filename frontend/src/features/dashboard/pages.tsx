@@ -11,34 +11,6 @@ export function OverviewPage() {
   return <Suspense fallback={<LoadingState label="Loading dashboard…" />}><OperationalOverviewPage /></Suspense>
 }
 
-export function ModulePage({ title, description }: { title: string; description: string }) {
-  usePageTitle(title)
-  return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-sm font-medium text-accent">GYMOS WORKSPACE</p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-zinc-950 sm:text-3xl">{title}</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-500">{description}</p>
-      </div>
-      <EmptyState title={`${title} screens are not part of this phase`} description="The dashboard shell and access controls are ready for review. This operational module will be implemented in a later phase." />
-    </div>
-  )
-}
-
-export function PlatformGymsPage() {
-  usePageTitle('Platform gyms')
-  return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-sm font-medium text-accent">PLATFORM ADMINISTRATION</p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-zinc-950 sm:text-3xl">Gyms</h1>
-        <p className="mt-2 text-sm text-zinc-500">Platform-level gym controls are reserved for a later module phase.</p>
-      </div>
-      <EmptyState title="Platform controls are not implemented yet" description="Your Super Admin session is verified by the backend. This foundation phase adds the platform route and shell without performing gym administration actions." />
-    </div>
-  )
-}
-
 export function SessionExpiredPage() {
   usePageTitle('Session expired')
   return (

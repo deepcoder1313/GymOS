@@ -1,5 +1,5 @@
 import {
-  Activity, BadgeDollarSign, Building2, ChevronLeft, ChevronRight, ClipboardList,
+  Activity, BadgeDollarSign, Bell, Building2, ChevronLeft, ChevronRight, ClipboardList,
   Dumbbell, LayoutDashboard, Menu, Receipt, Users, UserRoundCog, X, LogOut,
 } from 'lucide-react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -20,6 +20,7 @@ const gymNavigation: NavItem[] = [
   { title: 'Attendance', path: '/app/attendance', permission: 'attendance:manage', icon: Activity },
   { title: 'Payments', path: '/app/payments', permission: 'payments:read', icon: BadgeDollarSign },
   { title: 'Expenses', path: '/app/expenses', permission: 'expenses:read', icon: Receipt },
+  { title: 'Notifications', path: '/app/notifications', icon: Bell },
   { title: 'Financial reports', path: '/app/reports', permission: 'reports:financial_unrestricted', icon: Building2 },
   { title: 'Staff', path: '/app/staff', permission: 'staff:read', icon: UserRoundCog },
   { title: 'Audit log', path: '/app/audit', permission: 'audit_logs:read', icon: ClipboardList },
@@ -28,7 +29,7 @@ const gymNavigation: NavItem[] = [
 const pageNames: Record<string, string> = {
   app: 'Overview', members: 'Members', plans: 'Plans', memberships: 'Memberships', attendance: 'Attendance',
   payments: 'Payments', expenses: 'Expenses', reports: 'Financial reports', staff: 'Staff', audit: 'Audit log',
-  platform: 'Platform', gyms: 'Gyms',
+  platform: 'Platform', gyms: 'Gyms', notifications: 'Notifications',
 }
 
 function Sidebar({ platform }: { platform: boolean }) {
@@ -119,7 +120,7 @@ function TopNavigation({ platform }: { platform: boolean }) {
 function Breadcrumb({ currentPath }: { currentPath: string }) {
   const parts = currentPath.split('/').filter(Boolean)
   const key = parts.at(-1) ?? 'app'
-  const name = pageNames[key] ?? (parts[0] === 'app' && parts[1] === 'members' ? 'Member details' : 'Workspace')
+  const name = pageNames[key] ?? (parts[0] === 'app' && parts[1] === 'members' ? 'Member details' : parts[0] === 'platform' && parts[1] === 'gyms' ? 'Gym details' : 'Workspace')
   return <span className="truncate font-medium text-zinc-900">{name}</span>
 }
 

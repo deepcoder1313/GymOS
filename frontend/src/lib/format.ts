@@ -44,7 +44,8 @@ export function formatRelative(value: string | null | undefined) {
 
 export function toDateInput(value: string | null | undefined) {
   if (!value) return ''
-  return value.slice(0, 10)
+  const date = parseDate(value)
+  return date ? format(date, 'yyyy-MM-dd') : value.slice(0, 10)
 }
 
 export function dateInputToIso(value: string) {

@@ -64,6 +64,9 @@ export const membershipEditSchema = z.object({
   start_date: z.string().min(1, 'Choose a start date'),
   end_date: z.string().min(1, 'Choose an end date'),
   price: money,
+}).refine((values) => values.end_date >= values.start_date, {
+  message: 'End date must be on or after the start date',
+  path: ['end_date'],
 })
 
 export const paymentSchema = z.object({
@@ -81,6 +84,16 @@ export const paymentNotesSchema = z.object({
 
 export const paymentEditSchema = paymentSchema.omit({ member_id: true, membership_id: true }).extend({
   status: z.enum(['completed', 'pending', 'failed']),
+})
+
+export const paymentOperationalEditSchema = z.object({
+  amount: money.optional(),
+  payment_method: z.enum(['cash', 'upi']).optional(),
+  transaction_reference: z.string().trim().max(150, 'Use at most 150 characters').optional(),
+  status: z.enum(['completed', 'pending', 'failed']).optional(),
+  notes: z.string().trim().optional(),
+}).refine((values) => Object.values(values).some((value) => value !== undefined), {
+  message: 'Change at least one payment field',
 })
 
 export const expenseSchema = z.object({
@@ -101,6 +114,18 @@ export const notificationSchema = z.object({
     .refine((value) => value === '' || z.string().uuid().safeParse(value).success, 'Enter a valid user id or leave it empty'),
 })
 
+export const staffCreateSchema = z.object({
+  full_name: z.string().trim().min(2, 'Use at least 2 characters').max(150, 'Use at most 150 characters'),
+  email: z.string().trim().email('Enter a valid email'),
+  password: z.string().min(8, 'Use at least 8 characters').max(72, 'Use at most 72 characters'),
+  role: z.enum(['manager', 'receptionist']),
+})
+
+export const staffUpdateSchema = z.object({
+  role: z.enum(['manager', 'receptionist']),
+  is_active: z.boolean(),
+})
+
 export type LoginValues = z.infer<typeof loginSchema>
 export type RegisterValues = z.infer<typeof registerSchema>
 export type MemberValues = z.infer<typeof memberSchema>
@@ -110,5 +135,8 @@ export type MembershipEditValues = z.infer<typeof membershipEditSchema>
 export type PaymentValues = z.infer<typeof paymentSchema>
 export type PaymentNotesValues = z.infer<typeof paymentNotesSchema>
 export type PaymentEditValues = z.infer<typeof paymentEditSchema>
+export type PaymentOperationalEditValues = z.infer<typeof paymentOperationalEditSchema>
 export type ExpenseValues = z.infer<typeof expenseSchema>
 export type NotificationValues = z.infer<typeof notificationSchema>
+export type StaffCreateValues = z.infer<typeof staffCreateSchema>
+export type StaffUpdateValues = z.infer<typeof staffUpdateSchema>

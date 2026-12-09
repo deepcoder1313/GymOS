@@ -55,6 +55,9 @@ export type PlanPayload = {
   duration_days: number
   price: string
   description?: string | null
+}
+
+export type PlanUpdatePayload = Partial<PlanPayload> & {
   is_active?: boolean
 }
 
@@ -140,6 +143,13 @@ export type Expense = {
   amount: string | number
   description: string | null
   expense_date: string
+  status: string
+  created_by: string | null
+  approved_by: string | null
+  approved_at: string | null
+  is_deleted: boolean
+  deleted_by: string | null
+  deleted_at: string | null
   created_at: string
 }
 
@@ -150,6 +160,8 @@ export type ExpensePayload = {
   description?: string | null
   expense_date: string
 }
+
+export type ExpenseUpdatePayload = Partial<ExpensePayload>
 
 export type ExpenseQuery = {
   category?: string
@@ -183,6 +195,40 @@ export type AuditLog = {
   entity_type: string
   entity_id: string | null
   description: string | null
+  changes: Record<string, unknown> | null
+  created_at: string
+}
+
+export type StaffMember = {
+  id: string
+  gym_id: string
+  user_id: string
+  full_name: string
+  email: string
+  role: 'manager' | 'receptionist' | string
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type StaffCreatePayload = {
+  full_name: string
+  email: string
+  password: string
+  role: 'manager' | 'receptionist'
+}
+
+export type StaffUpdatePayload = {
+  role?: 'manager' | 'receptionist'
+  is_active?: boolean
+}
+
+export type PlatformGym = {
+  id: string
+  name: string
+  email: string
+  phone: string | null
+  is_active: boolean
   created_at: string
 }
 

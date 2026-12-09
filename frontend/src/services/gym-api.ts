@@ -5,6 +5,7 @@ import type {
   AuditLog,
   Expense,
   ExpensePayload,
+  ExpenseUpdatePayload,
   ExpenseQuery,
   FinancialReport,
   MeResponse,
@@ -21,6 +22,11 @@ import type {
   PaymentPayload,
   PaymentUpdatePayload,
   PlanPayload,
+  PlanUpdatePayload,
+  PlatformGym,
+  StaffCreatePayload,
+  StaffMember,
+  StaffUpdatePayload,
   TokenResponse,
 } from '@/types/api'
 
@@ -87,12 +93,17 @@ export async function listPlans() {
   return data
 }
 
+export async function getPlan(planId: string) {
+  const { data } = await api.get<MembershipPlan>(`/membership-plans/${planId}`)
+  return data
+}
+
 export async function createPlan(payload: PlanPayload) {
   const { data } = await api.post<MembershipPlan>('/membership-plans/', payload)
   return data
 }
 
-export async function updatePlan(planId: string, payload: PlanPayload) {
+export async function updatePlan(planId: string, payload: PlanUpdatePayload) {
   const { data } = await api.patch<MembershipPlan>(`/membership-plans/${planId}`, payload)
   return data
 }
@@ -104,6 +115,11 @@ export async function deactivatePlan(planId: string) {
 
 export async function listMemberships() {
   const { data } = await api.get<MemberMembership[]>('/member-memberships/')
+  return data
+}
+
+export async function getMembership(membershipId: string) {
+  const { data } = await api.get<MemberMembership>(`/member-memberships/${membershipId}`)
   return data
 }
 
@@ -124,6 +140,11 @@ export async function cancelMembership(membershipId: string) {
 
 export async function listAttendance() {
   const { data } = await api.get<AttendanceRecord[]>('/attendance/')
+  return data
+}
+
+export async function getAttendance(attendanceId: string) {
+  const { data } = await api.get<AttendanceRecord>(`/attendance/${attendanceId}`)
   return data
 }
 
@@ -162,6 +183,11 @@ export async function updatePayment(paymentId: string, payload: PaymentUpdatePay
   return data
 }
 
+export async function refundPayment(paymentId: string) {
+  const { data } = await api.post<Payment>(`/payments/${paymentId}/refund`)
+  return data
+}
+
 export async function listExpenses(query: ExpenseQuery = {}) {
   const { data } = await api.get<Expense[]>('/expenses/', {
     params: {
@@ -178,8 +204,48 @@ export async function createExpense(payload: ExpensePayload) {
   return data
 }
 
-export async function updateExpense(expenseId: string, payload: ExpensePayload) {
+export async function getExpense(expenseId: string) {
+  const { data } = await api.get<Expense>(`/expenses/${expenseId}`)
+  return data
+}
+
+export async function updateExpense(expenseId: string, payload: ExpenseUpdatePayload) {
   const { data } = await api.patch<Expense>(`/expenses/${expenseId}`, payload)
+  return data
+}
+
+export async function approveExpense(expenseId: string) {
+  const { data } = await api.post<Expense>(`/expenses/${expenseId}/approve`)
+  return data
+}
+
+export async function rejectExpense(expenseId: string) {
+  const { data } = await api.post<Expense>(`/expenses/${expenseId}/reject`)
+  return data
+}
+
+export async function softDeleteExpense(expenseId: string) {
+  const { data } = await api.delete<MessageResponse>(`/expenses/${expenseId}`)
+  return data
+}
+
+export async function listStaff() {
+  const { data } = await api.get<StaffMember[]>('/staff/')
+  return data
+}
+
+export async function getStaffMember(staffId: string) {
+  const { data } = await api.get<StaffMember>(`/staff/${staffId}`)
+  return data
+}
+
+export async function createStaffMember(payload: StaffCreatePayload) {
+  const { data } = await api.post<StaffMember>('/staff/', payload)
+  return data
+}
+
+export async function updateStaffMember(staffId: string, payload: StaffUpdatePayload) {
+  const { data } = await api.patch<StaffMember>(`/staff/${staffId}`, payload)
   return data
 }
 
@@ -202,5 +268,20 @@ export async function listAuditLogs(limit: number, offset: number) {
   const { data } = await api.get<AuditLog[]>('/audit-logs/', {
     params: { limit, offset },
   })
+  return data
+}
+
+export async function listPlatformGyms() {
+  const { data } = await api.get<PlatformGym[]>('/admin/gyms')
+  return data
+}
+
+export async function getPlatformGym(gymId: string) {
+  const { data } = await api.get<PlatformGym>(`/admin/gyms/${gymId}`)
+  return data
+}
+
+export async function updatePlatformGymStatus(gymId: string, isActive: boolean) {
+  const { data } = await api.patch<PlatformGym>(`/admin/gyms/${gymId}/status`, { is_active: isActive })
   return data
 }
