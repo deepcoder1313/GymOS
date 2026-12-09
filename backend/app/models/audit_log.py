@@ -1,8 +1,9 @@
 import uuid
 from datetime import datetime, timezone
 
+from typing import Any
 from sqlalchemy import String, DateTime, ForeignKey, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.database import Base
@@ -48,6 +49,11 @@ class AuditLog(Base):
 
     description: Mapped[str | None] = mapped_column(
         Text,
+        nullable=True,
+    )
+
+    changes: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB,
         nullable=True,
     )
 

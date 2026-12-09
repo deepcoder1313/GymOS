@@ -4,7 +4,7 @@ from logging.config import fileConfig
 from alembic import context
 
 from app.db.database import Base, engine
-from app.models import Gym
+import app.models  # noqa: F401
 
 config = context.config
 

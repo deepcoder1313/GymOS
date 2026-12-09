@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import String, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, String, DateTime, ForeignKey, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,6 +16,10 @@ class GymUser(Base):
             "gym_id",
             "user_id",
             name="uq_gym_user",
+        ),
+        CheckConstraint(
+            "role IN ('owner', 'manager', 'receptionist')",
+            name="ck_gym_users_role",
         ),
     )
 
@@ -42,11 +46,24 @@ class GymUser(Base):
     role: Mapped[str] = mapped_column(
         String(30),
         nullable=False,
-        default="gym_owner",
+        default="owner",
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
     )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
     )

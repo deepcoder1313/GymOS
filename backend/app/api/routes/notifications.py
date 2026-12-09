@@ -11,7 +11,7 @@ from app.schemas.notification import (
     NotificationResponse,
 )
 from app.core.dependencies import get_current_user, get_current_gym_id
-from app.core.permissions import require_roles
+from app.core.permissions import Permission, require_permissions
 
 
 router = APIRouter(
@@ -30,7 +30,7 @@ def create_notification(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager")
+        require_permissions(Permission.NOTIFICATIONS_CREATE)
     ),
 ):
     if data.user_id:

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.models import Attendance, Member
 from app.core.dependencies import get_current_gym_id
-from app.core.permissions import require_roles
+from app.core.permissions import Permission, require_permissions
 from app.schemas.attendance import AttendanceResponse
 
 router = APIRouter(
@@ -28,7 +28,7 @@ def check_in(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
+        require_permissions(Permission.ATTENDANCE_MANAGE)
     ),
 ):
     member = db.query(Member).filter(
@@ -79,7 +79,7 @@ def check_out(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
+        require_permissions(Permission.ATTENDANCE_MANAGE)
     ),
 ):
     attendance = db.query(Attendance).filter(
@@ -111,7 +111,7 @@ def list_attendance(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
+        require_permissions(Permission.ATTENDANCE_MANAGE)
     ),
 ):
     return db.query(Attendance).filter(
@@ -129,7 +129,7 @@ def get_attendance(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
+        require_permissions(Permission.ATTENDANCE_MANAGE)
     ),
 ):
     attendance = db.query(Attendance).filter(

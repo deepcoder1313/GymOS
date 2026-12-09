@@ -1,13 +1,15 @@
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from fastapi.security import OAuth2PasswordRequestForm
 
+from app.core.dependencies import get_current_user
+from app.core.security import create_access_token, hash_password, verify_password
 from app.db.database import get_db
-from app.models import Gym, User, GymUser
-from app.schemas.auth import RegisterRequest, LoginRequest, TokenResponse
-from app.core.security import hash_password, create_access_token
-from app.core.security import verify_password
+from app.models import Gym, GymUser, User
+from app.schemas.auth import RegisterRequest, TokenResponse
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -55,6 +57,7 @@ def register(
         full_name=data.full_name,
         email=email,
         hashed_password=hash_password(data.password),
+        is_super_admin=False,
     )
 
     db.add(user)
@@ -63,7 +66,8 @@ def register(
     gym_user = GymUser(
         gym_id=gym.id,
         user_id=user.id,
-        role="gym_owner",
+        role="owner",
+        is_active=True,
     )
 
     db.add(gym_user)
@@ -73,7 +77,7 @@ def register(
         {
             "sub": str(user.id),
             "gym_id": str(gym.id),
-            "role": "gym_owner",
+            "role": "owner",
         }
     )
 
@@ -81,10 +85,6 @@ def register(
         access_token=access_token,
         token_type="bearer",
     )
-
-
-from app.schemas.auth import LoginRequest
-from datetime import timedelta
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -114,15 +114,42 @@ def login(
         )
 
     gym_user = db.scalar(
-        select(GymUser).where(
-            GymUser.user_id == user.id
-        )
+        select(GymUser)
+        .where(GymUser.user_id == user.id)
+        .order_by(GymUser.created_at.asc())
     )
 
     if not gym_user:
+        if user.is_super_admin:
+            access_token = create_access_token(
+                {
+                    "sub": str(user.id),
+                    "role": "super_admin",
+                    "is_super_admin": True,
+                },
+                expires_delta=timedelta(minutes=30),
+            )
+            return TokenResponse(
+                access_token=access_token,
+                token_type="bearer",
+            )
+
         raise HTTPException(
             status_code=403,
             detail="No gym membership found",
+        )
+
+    if not gym_user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="Staff membership is inactive",
+        )
+
+    gym = db.get(Gym, gym_user.gym_id)
+    if not gym or not gym.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="Gym account is inactive",
         )
 
     access_token = create_access_token(
@@ -140,14 +167,9 @@ def login(
     )
 
 
-from app.core.permissions import require_roles
-
-
 @router.get("/me")
 def get_me(
-    current_user: dict = Depends(
-        require_roles("gym_owner")
-    ),
+    current_user: dict = Depends(get_current_user),
 ):
     user = current_user["user"]
 
@@ -155,6 +177,7 @@ def get_me(
         "id": str(user.id),
         "full_name": user.full_name,
         "email": user.email,
-        "gym_id": str(current_user["gym_id"]),
+        "gym_id": str(current_user["gym_id"]) if current_user["gym_id"] else None,
         "role": current_user["role"],
+        "is_super_admin": current_user["is_super_admin"],
     }

@@ -46,6 +46,7 @@ Base = declarative_base()
 @event.listens_for(Session, "after_begin")
 def apply_tenant_context(session, transaction, connection):
     gym_id = session.info.get("gym_id")
+    user_id = session.info.get("user_id")
 
     if gym_id is not None:
         connection.exec_driver_sql(
@@ -60,9 +61,20 @@ def apply_tenant_context(session, transaction, connection):
             {"gym_id": str(gym_id)},
         )
 
+        if user_id is not None:
+            connection.execute(
+                text(
+                    "SELECT set_config("
+                    "'app.current_user_id', :user_id, true)"
+                ),
+                {"user_id": str(user_id)},
+            )
 
-def set_tenant_context(db: Session, gym_id):
+
+def set_tenant_context(db: Session, gym_id, user_id=None):
     db.info["gym_id"] = str(gym_id)
+    if user_id is not None:
+        db.info["user_id"] = str(user_id)
 
     db.execute(
         text("SET LOCAL ROLE gymos_app")
@@ -75,6 +87,20 @@ def set_tenant_context(db: Session, gym_id):
         ),
         {"gym_id": str(gym_id)},
     )
+
+    if user_id is not None:
+        db.execute(
+            text(
+                "SELECT set_config("
+                "'app.current_user_id', :user_id, true)"
+            ),
+            {"user_id": str(user_id)},
+        )
+
+
+def clear_tenant_context(db: Session):
+    db.info.pop("gym_id", None)
+    db.info.pop("user_id", None)
 
 
 def get_db():

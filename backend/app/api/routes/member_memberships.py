@@ -19,7 +19,7 @@ from app.schemas.member_membership import (
     MemberMembershipResponse,
 )
 from app.core.dependencies import get_current_gym_id
-from app.core.permissions import require_roles
+from app.core.permissions import Permission, require_permissions
 
 
 router = APIRouter(
@@ -59,7 +59,7 @@ def create_membership(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
+        require_permissions(Permission.MEMBERSHIPS_CREATE)
     ),
 ):
     member = db.query(Member).filter(
@@ -127,7 +127,7 @@ def list_memberships(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
+        require_permissions(Permission.MEMBERSHIPS_READ)
     ),
 ):
     return db.query(MemberMembership).filter(
@@ -147,7 +147,7 @@ def get_membership(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
+        require_permissions(Permission.MEMBERSHIPS_READ)
     ),
 ):
     membership = db.query(MemberMembership).filter(
@@ -175,7 +175,7 @@ def update_membership(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager")
+        require_permissions(Permission.MEMBERSHIPS_MANAGE)
     ),
 ):
     membership = db.query(MemberMembership).filter(
@@ -227,7 +227,7 @@ def cancel_membership(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager")
+        require_permissions(Permission.MEMBERSHIPS_MANAGE)
     ),
 ):
     membership = db.query(MemberMembership).filter(

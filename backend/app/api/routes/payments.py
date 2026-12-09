@@ -1,17 +1,17 @@
-
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.db.database import get_db
-from app.models import Member, MemberMembership, Payment, AuditLog
+from app.core.audit import build_field_diff, record_audit_log
 from app.core.dependencies import get_current_gym_id
-from app.core.permissions import require_roles
+from app.core.permissions import GymRole, Permission, require_permissions
+from app.db.database import get_db
+from app.models import Member, MemberMembership, Payment
 from app.schemas.payment import (
     PaymentCreate,
-    PaymentUpdate,
     PaymentResponse,
+    PaymentUpdate,
 )
 
 router = APIRouter(
@@ -19,28 +19,13 @@ router = APIRouter(
     tags=["Payments"],
 )
 
-
-def create_audit_log(
-    db: Session,
-    gym_id: UUID,
-    user_id: UUID,
-    action: str,
-    payment_id: UUID,
-    description: str,
-):
-    audit_log = AuditLog(
-        gym_id=gym_id,
-        user_id=user_id,
-        action=action,
-        entity_type="payment",
-        entity_id=str(payment_id),
-        description=description,
-    )
-
-    db.add(audit_log)
+MANAGER_ALLOWED_PAYMENT_FIELDS = {
+    "payment_method",
+    "transaction_reference",
+    "notes",
+}
 
 
-# CREATE PAYMENT
 @router.post(
     "/",
     response_model=PaymentResponse,
@@ -50,9 +35,7 @@ def create_payment(
     data: PaymentCreate,
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
-    current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
-    ),
+    current_user: dict = Depends(require_permissions(Permission.PAYMENTS_CREATE)),
 ):
     member = db.query(Member).filter(
         Member.id == data.member_id,
@@ -101,13 +84,19 @@ def create_payment(
     db.add(payment)
     db.flush()
 
-    create_audit_log(
+    record_audit_log(
         db=db,
         gym_id=gym_id,
         user_id=current_user["user"].id,
         action="PAYMENT_CREATED",
-        payment_id=payment.id,
+        entity_type="payment",
+        entity_id=payment.id,
         description=f"Recorded payment of {payment.amount}",
+        changes={
+            "amount": payment.amount,
+            "payment_method": payment.payment_method,
+            "status": payment.status,
+        },
     )
 
     db.commit()
@@ -116,7 +105,6 @@ def create_payment(
     return payment
 
 
-# LIST PAYMENTS
 @router.get(
     "/",
     response_model=list[PaymentResponse],
@@ -124,16 +112,13 @@ def create_payment(
 def list_payments(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
-    current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
-    ),
+    current_user: dict = Depends(require_permissions(Permission.PAYMENTS_READ)),
 ):
     return db.query(Payment).filter(
         Payment.gym_id == gym_id
     ).order_by(Payment.paid_at.desc()).all()
 
 
-# GET PAYMENT BY ID
 @router.get(
     "/{payment_id}",
     response_model=PaymentResponse,
@@ -142,9 +127,7 @@ def get_payment(
     payment_id: UUID,
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
-    current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
-    ),
+    current_user: dict = Depends(require_permissions(Permission.PAYMENTS_READ)),
 ):
     payment = db.query(Payment).filter(
         Payment.id == payment_id,
@@ -160,7 +143,6 @@ def get_payment(
     return payment
 
 
-# UPDATE PAYMENT
 @router.patch(
     "/{payment_id}",
     response_model=PaymentResponse,
@@ -171,7 +153,7 @@ def update_payment(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager")
+        require_permissions(Permission.PAYMENTS_UPDATE_OPERATIONAL)
     ),
 ):
     payment = db.query(Payment).filter(
@@ -193,20 +175,42 @@ def update_payment(
             detail="No update data provided",
         )
 
-    # Protect completed and refunded financial records
-    if payment.status in ["completed", "refunded"]:
-        protected_fields = {
-            "amount",
-            "payment_method",
-            "transaction_reference",
-            "status",
-        }
+    role = current_user["role"]
 
-        if protected_fields.intersection(update_data):
+    if role != GymRole.OWNER.value:
+        if payment.status != "pending":
             raise HTTPException(
-                status_code=409,
-                detail="Completed or refunded payments cannot be financially modified",
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Managers can only modify pending payments",
             )
+        disallowed = set(update_data) - MANAGER_ALLOWED_PAYMENT_FIELDS
+        if disallowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Managers cannot modify payment amounts or status",
+            )
+
+    # Protect completed and refunded financial records for owners too,
+    # while allowing owners to issue a refund (completed -> refunded).
+    if payment.status in ["completed", "refunded"]:
+        is_owner_refund = (
+            role == GymRole.OWNER.value
+            and payment.status == "completed"
+            and update_data.get("status") == "refunded"
+            and not {"amount", "payment_method", "transaction_reference"}.intersection(update_data)
+        )
+        if not is_owner_refund:
+            protected_fields = {
+                "amount",
+                "payment_method",
+                "transaction_reference",
+                "status",
+            }
+            if protected_fields.intersection(update_data):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Completed or refunded payments cannot be financially modified",
+                )
 
     if "amount" in update_data:
         if update_data["amount"] is None:
@@ -231,25 +235,88 @@ def update_payment(
             "completed",
             "pending",
             "failed",
+            "refunded",
         ]:
             raise HTTPException(
                 status_code=400,
                 detail="Invalid payment status",
             )
 
+    old_values = {
+        field: getattr(payment, field)
+        for field in update_data
+    }
+
     for field, value in update_data.items():
         setattr(payment, field, value)
 
-    create_audit_log(
+    diff = build_field_diff(old_values, update_data)
+    action = "PAYMENT_REFUNDED" if update_data.get("status") == "refunded" else "PAYMENT_UPDATED"
+
+    record_audit_log(
         db=db,
         gym_id=gym_id,
         user_id=current_user["user"].id,
-        action="PAYMENT_UPDATED",
-        payment_id=payment.id,
+        action=action,
+        entity_type="payment",
+        entity_id=payment.id,
         description=f"Updated payment {payment.id}",
+        changes=diff or None,
     )
 
     db.commit()
     db.refresh(payment)
 
+    return payment
+
+
+@router.post(
+    "/{payment_id}/refund",
+    response_model=PaymentResponse,
+)
+def refund_payment(
+    payment_id: UUID,
+    db: Session = Depends(get_db),
+    gym_id: UUID = Depends(get_current_gym_id),
+    current_user: dict = Depends(require_permissions(Permission.PAYMENTS_REFUND)),
+):
+    payment = db.query(Payment).filter(
+        Payment.id == payment_id,
+        Payment.gym_id == gym_id,
+    ).first()
+
+    if not payment:
+        raise HTTPException(
+            status_code=404,
+            detail="Payment not found",
+        )
+
+    if payment.status == "refunded":
+        raise HTTPException(
+            status_code=409,
+            detail="Payment is already refunded",
+        )
+
+    if payment.status != "completed":
+        raise HTTPException(
+            status_code=409,
+            detail="Only completed payments can be refunded",
+        )
+
+    old_status = payment.status
+    payment.status = "refunded"
+
+    record_audit_log(
+        db=db,
+        gym_id=gym_id,
+        user_id=current_user["user"].id,
+        action="PAYMENT_REFUNDED",
+        entity_type="payment",
+        entity_id=payment.id,
+        description=f"Refunded payment {payment.id}",
+        changes={"status": {"old": old_status, "new": "refunded"}},
+    )
+
+    db.commit()
+    db.refresh(payment)
     return payment

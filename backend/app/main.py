@@ -1,6 +1,9 @@
 from fastapi import FastAPI
 
 from app.api.routes.auth import router as auth_router
+from app.api.routes.staff import router as staff_router
+from app.api.routes.admin import router as admin_router
+from app.api.routes.reports import router as reports_router
 from app.api.routes.members import router as members_router
 from app.api.routes.membership_plans import router as membership_plans_router
 from app.api.routes.member_memberships import router as member_memberships_router
@@ -18,6 +21,9 @@ app = FastAPI(
 )
 
 app.include_router(auth_router)
+app.include_router(staff_router)
+app.include_router(admin_router)
+app.include_router(reports_router)
 app.include_router(members_router)
 app.include_router(membership_plans_router)
 app.include_router(member_memberships_router)

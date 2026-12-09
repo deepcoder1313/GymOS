@@ -47,6 +47,13 @@ class ExpenseResponse(BaseModel):
     amount: Decimal
     description: str | None
     expense_date: datetime
+    status: str
+    created_by: UUID | None
+    approved_by: UUID | None
+    approved_at: datetime | None
+    is_deleted: bool
+    deleted_by: UUID | None
+    deleted_at: datetime | None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

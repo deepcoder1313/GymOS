@@ -12,7 +12,7 @@ from app.schemas.membership_plan import (
     MembershipPlanResponse,
 )
 from app.core.dependencies import get_current_gym_id
-from app.core.permissions import require_roles
+from app.core.permissions import Permission, require_permissions
 
 
 router = APIRouter(
@@ -31,7 +31,7 @@ def create_membership_plan(
     plan_data: MembershipPlanCreate,
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager")
+        require_permissions(Permission.PLANS_MANAGE)
     ),
     db: Session = Depends(get_db),
 ):
@@ -52,7 +52,7 @@ def create_membership_plan(
 def get_membership_plans(
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
+        require_permissions(Permission.PLANS_READ)
     ),
     db: Session = Depends(get_db),
 ):
@@ -70,7 +70,7 @@ def get_membership_plan(
     plan_id: UUID,
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager", "receptionist")
+        require_permissions(Permission.PLANS_READ)
     ),
     db: Session = Depends(get_db),
 ):
@@ -95,7 +95,7 @@ def update_membership_plan(
     plan_data: MembershipPlanUpdate,
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager")
+        require_permissions(Permission.PLANS_MANAGE)
     ),
     db: Session = Depends(get_db),
 ):
@@ -127,7 +127,7 @@ def deactivate_membership_plan(
     plan_id: UUID,
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_roles("gym_owner", "manager")
+        require_permissions(Permission.PLANS_MANAGE)
     ),
     db: Session = Depends(get_db),
 ):
