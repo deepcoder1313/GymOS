@@ -1,10 +1,14 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
+import pytest
 from sqlalchemy import select
 
 from app.core.security import create_access_token
 from app.models import AuditLog, Expense, GymUser, User
+
+
+pytestmark = pytest.mark.db
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -311,7 +315,12 @@ def test_cross_gym_expense_and_actor_reference_attempts_are_denied(client, db_se
     assert protected_patch.status_code == 422
 
     forged_context_token = create_access_token(
-        {"sub": str(gym_b_user_id), "gym_id": str(gym_a_id), "role": "owner"}
+        {
+            "sub": str(gym_b_user_id),
+            "gym_id": str(gym_a_id),
+            "auth_scope": "gym",
+            "role": "owner",
+        }
     )
     forged_approval = client.post(
         f"/expenses/{expense_id}/approve", headers=_auth(forged_context_token)

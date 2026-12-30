@@ -59,3 +59,8 @@ export function RequireAbility({ ability, children }: { ability: Ability; childr
   return profile && can(profile.role, ability) ? children : <Navigate to="/unauthorized" replace />
 }
 
+export function RequireAnyAbility({ abilities, children }: { abilities: readonly Ability[]; children: ReactNode }) {
+  const profile = useAuthStore((state) => state.profile)
+  return profile && abilities.some((ability) => can(profile.role, ability)) ? children : <Navigate to="/unauthorized" replace />
+}
+

@@ -1,4 +1,4 @@
-export const APP_ROLES = ['owner', 'manager', 'receptionist'] as const
+export const APP_ROLES = ['owner', 'manager', 'receptionist', 'trainer'] as const
 export type AppRole = (typeof APP_ROLES)[number]
 
 /** Permission identifiers mirror backend/app/core/permissions.py. They only shape UI; the API remains authoritative. */
@@ -21,6 +21,9 @@ export const PERMISSIONS_BY_ROLE = {
     'members:read', 'members:write', 'attendance:manage', 'plans:read',
     'memberships:read', 'memberships:create', 'payments:read', 'payments:create',
   ],
+  trainer: [
+    'members:read', 'memberships:read', 'attendance:read',
+  ],
 } as const
 
 export type Ability = (typeof PERMISSIONS_BY_ROLE)[AppRole][number]
@@ -39,6 +42,7 @@ export function roleLabel(role: string | null | undefined, isSuperAdmin = false)
     case 'owner': return 'Gym Owner'
     case 'manager': return 'Manager'
     case 'receptionist': return 'Receptionist'
+    case 'trainer': return 'Trainer'
     default: return 'Unknown role'
   }
 }

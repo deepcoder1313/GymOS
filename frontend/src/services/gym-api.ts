@@ -28,6 +28,9 @@ import type {
   StaffMember,
   StaffUpdatePayload,
   TokenResponse,
+  TrainerInvitation,
+  TrainerInvitationCreatePayload,
+  TrainerInvitationCreated,
 } from '@/types/api'
 
 export async function login(email: string, password: string) {
@@ -247,6 +250,20 @@ export async function createStaffMember(payload: StaffCreatePayload) {
 export async function updateStaffMember(staffId: string, payload: StaffUpdatePayload) {
   const { data } = await api.patch<StaffMember>(`/staff/${staffId}`, payload)
   return data
+}
+
+export async function listTrainerInvitations() {
+  const { data } = await api.get<TrainerInvitation[]>('/trainer-onboarding/invitations')
+  return data
+}
+
+export async function createTrainerInvitation(payload: TrainerInvitationCreatePayload) {
+  const { data } = await api.post<TrainerInvitationCreated>('/trainer-onboarding/invitations', payload)
+  return data
+}
+
+export async function revokeTrainerInvitation(invitationId: string) {
+  await api.delete(`/trainer-onboarding/invitations/${invitationId}`)
 }
 
 export async function listNotifications() {

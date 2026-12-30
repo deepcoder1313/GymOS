@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
-import { GymWorkspace, PlatformWorkspace, RequireAbility, RootRedirect } from '@/app/route-elements'
+import { GymWorkspace, PlatformWorkspace, RequireAbility, RequireAnyAbility, RootRedirect } from '@/app/route-elements'
 import { LoginPage, RegisterPage } from '@/features/auth/auth-pages'
+import { TrainerActivationPage } from '@/features/auth/trainer-activation-page'
 import { NotFoundPage, OverviewPage, SessionExpiredPage, UnauthorizedPage } from '@/features/dashboard/pages'
 import { MemberDetailRoutePage, MembersRoutePage } from '@/features/members/lazy-member-pages'
 import {
@@ -20,6 +21,7 @@ export const router = createBrowserRouter([
   { path: '/', element: <RootRedirect /> },
   { path: '/login', element: <LoginPage /> },
   { path: '/register', element: <RegisterPage /> },
+  { path: '/trainer/activate/:gymId/:token', element: <TrainerActivationPage /> },
   { path: '/session-expired', element: <SessionExpiredPage /> },
   { path: '/unauthorized', element: <UnauthorizedPage /> },
   {
@@ -29,7 +31,7 @@ export const router = createBrowserRouter([
       { path: 'members/:memberId', element: <RequireAbility ability="members:read"><MemberDetailRoutePage /></RequireAbility> },
       { path: 'plans', element: <RequireAbility ability="plans:read"><PlansRoutePage /></RequireAbility> },
       { path: 'memberships', element: <RequireAbility ability="memberships:read"><MembershipsRoutePage /></RequireAbility> },
-      { path: 'attendance', element: <RequireAbility ability="attendance:manage"><AttendanceRoutePage /></RequireAbility> },
+      { path: 'attendance', element: <RequireAnyAbility abilities={['attendance:read', 'attendance:manage']}><AttendanceRoutePage /></RequireAnyAbility> },
       { path: 'payments', element: <RequireAbility ability="payments:read"><PaymentsRoutePage /></RequireAbility> },
       { path: 'expenses', element: <RequireAbility ability="expenses:read"><ExpensesRoutePage /></RequireAbility> },
       { path: 'reports', element: <RequireAbility ability="reports:financial_unrestricted"><ReportsRoutePage /></RequireAbility> },

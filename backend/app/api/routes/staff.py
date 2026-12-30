@@ -2,16 +2,17 @@ import uuid
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from app.core.audit import build_field_diff, record_audit_log
 from app.core.dependencies import get_current_gym_id
 from app.core.permissions import GymRole, Permission, require_permissions
 from app.core.security import hash_password
-from app.db.database import get_db
+from app.db.database import get_db, set_creating_user_context
 from app.models import GymUser, User
+from app.models.member import Member
 from app.schemas.staff import StaffCreate, StaffResponse, StaffUpdate
 
 router = APIRouter(
@@ -69,10 +70,7 @@ def create_staff_member(
 
     try:
         # Allow RETURNING on users INSERT under tenant RLS for this new user only.
-        db.execute(
-            text("SELECT set_config('app.creating_user_id', :uid, true)"),
-            {"uid": str(new_user_id)},
-        )
+        set_creating_user_context(db, new_user_id)
 
         user = User(
             id=new_user_id,
@@ -94,10 +92,6 @@ def create_staff_member(
         db.add(gym_user)
         db.flush()
 
-        db.execute(
-            text("SELECT set_config('app.creating_user_id', '', true)")
-        )
-
         record_audit_log(
             db=db,
             gym_id=gym_id,
@@ -116,7 +110,12 @@ def create_staff_member(
 
         db.commit()
         db.refresh(gym_user)
-        db.refresh(user)
+        db.refresh(
+            user,
+            attribute_names=[
+                "id", "full_name", "email", "is_active", "is_super_admin", "created_at"
+            ],
+        )
     except IntegrityError:
         db.rollback()
         raise HTTPException(
@@ -135,6 +134,12 @@ def list_staff_members(
 ):
     rows = db.execute(
         select(GymUser, User)
+        .options(
+            load_only(
+                User.id, User.full_name, User.email, User.is_active,
+                User.is_super_admin, User.created_at,
+            )
+        )
         .join(User, User.id == GymUser.user_id)
         .where(GymUser.gym_id == gym_id)
         .order_by(GymUser.created_at.desc())
@@ -152,11 +157,18 @@ def get_staff_member(
 ):
     row = db.execute(
         select(GymUser, User)
+        .options(
+            load_only(
+                User.id, User.full_name, User.email, User.is_active,
+                User.is_super_admin, User.created_at,
+            )
+        )
         .join(User, User.id == GymUser.user_id)
         .where(
             GymUser.id == staff_id,
             GymUser.gym_id == gym_id,
         )
+        .with_for_update(of=GymUser)
     ).first()
 
     if not row:
@@ -179,11 +191,18 @@ def update_staff_member(
 ):
     row = db.execute(
         select(GymUser, User)
+        .options(
+            load_only(
+                User.id, User.full_name, User.email, User.is_active,
+                User.is_super_admin, User.created_at,
+            )
+        )
         .join(User, User.id == GymUser.user_id)
         .where(
             GymUser.id == staff_id,
             GymUser.gym_id == gym_id,
         )
+        .with_for_update(of=GymUser)
     ).first()
 
     if not row:
@@ -224,13 +243,61 @@ def update_staff_member(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="role cannot be null",
             )
-        update_data["role"] = _validate_staff_role(update_data["role"])
+        requested_role = update_data["role"].strip().lower()
+        if requested_role == GymRole.TRAINER.value:
+            if gym_user.role != GymRole.TRAINER.value:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Trainer accounts must be created through verified QR/OTP onboarding",
+                )
+            update_data["role"] = requested_role
+        else:
+            if gym_user.role == GymRole.TRAINER.value:
+                assigned_member = db.execute(
+                    select(Member.id)
+                    .where(
+                        Member.gym_id == gym_id,
+                        Member.trainer_user_id == gym_user.user_id,
+                    )
+                    .limit(1)
+                ).first()
+                if assigned_member:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=(
+                            "Cannot change this Trainer's role while members are assigned. "
+                            "Reassign or unassign all members first."
+                        ),
+                    )
+            update_data["role"] = _validate_staff_role(requested_role)
 
     if "is_active" in update_data and update_data["is_active"] is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="is_active cannot be null",
         )
+
+    if (
+        gym_user.role == GymRole.TRAINER.value
+        and update_data.get("is_active") is False
+    ):
+        assigned_member = db.execute(
+            select(Member.id)
+            .where(
+                Member.gym_id == gym_id,
+                Member.trainer_user_id == gym_user.user_id,
+            )
+            .limit(1)
+        ).first()
+
+        if assigned_member:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Cannot deactivate this Trainer while members are assigned. "
+                    "Reassign or unassign all members first."
+                ),
+            )
 
     for key, value in update_data.items():
         setattr(gym_user, key, value)

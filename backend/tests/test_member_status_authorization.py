@@ -1,9 +1,13 @@
 from uuid import UUID
 
+import pytest
 from sqlalchemy import select
 
 from app.core.permissions import GymRole, Permission, ROLE_PERMISSIONS
 from app.models import AuditLog, Member
+
+
+pytestmark = pytest.mark.db
 
 
 def _register_owner(client, *, gym_name: str, email: str) -> str:

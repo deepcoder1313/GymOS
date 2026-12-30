@@ -88,12 +88,18 @@ function OverviewHeader({ fullName, role, isSuperAdmin }: { fullName: string; ro
 export function OperationalOverviewPage() {
   usePageTitle('Overview')
   const profile = useAuthStore((state) => state.profile)
-  const membersQuery = useMembers()
-  const membershipsQuery = useMemberships()
-  const attendanceQuery = useAttendance()
-  const paymentsQuery = usePayments()
+  const canViewMembers = can(profile?.role, 'members:read')
+  const canViewMemberships = can(profile?.role, 'memberships:read')
+  const canViewAttendance = can(profile?.role, 'attendance:read') || can(profile?.role, 'attendance:manage')
+  const canViewPayments = can(profile?.role, 'payments:read')
   const canViewFinancialReport = can(profile?.role, 'reports:financial_unrestricted')
   const canViewAuditLog = can(profile?.role, 'audit_logs:read')
+  const isTrainer = profile?.role === 'trainer'
+
+  const membersQuery = useMembers(canViewMembers)
+  const membershipsQuery = useMemberships(canViewMemberships)
+  const attendanceQuery = useAttendance(canViewAttendance)
+  const paymentsQuery = usePayments(canViewPayments)
   const financialQuery = useFinancialReport(canViewFinancialReport)
   const auditQuery = useAuditLogs(0, 8, canViewAuditLog)
   const [clock, setClock] = useState<number | null>(null)
@@ -107,15 +113,15 @@ export function OperationalOverviewPage() {
     }
   }, [])
 
+  const coreQueries = [
+    ...(canViewMembers ? [membersQuery] : []),
+    ...(canViewMemberships ? [membershipsQuery] : []),
+    ...(canViewAttendance ? [attendanceQuery] : []),
+    ...(canViewPayments ? [paymentsQuery] : []),
+  ]
   const retryCoreQueries = () => {
-    void Promise.all([
-      membersQuery.refetch(),
-      membershipsQuery.refetch(),
-      attendanceQuery.refetch(),
-      paymentsQuery.refetch(),
-    ])
+    void Promise.all(coreQueries.map((query) => query.refetch()))
   }
-  const coreQueries = [membersQuery, membershipsQuery, attendanceQuery, paymentsQuery]
   const unavailableCoreQuery = coreQueries.find((query) => query.isError && query.data === undefined)
 
   if (coreQueries.some((query) => query.isPending)) return <LoadingState label="Loading your operational overview…" />
@@ -177,11 +183,11 @@ export function OperationalOverviewPage() {
         <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Some dashboard data could not refresh. Previously loaded values are shown where available.</p>
       ) : null}
 
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Operational key metrics">
-        <MetricCard title="Members" value={members.length.toLocaleString()} detail={`${activeMembers.toLocaleString()} active member records`} icon={Users} />
+      <section className={isTrainer ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3' : 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4'} aria-label="Operational key metrics">
+        <MetricCard title={isTrainer ? 'Assigned members' : 'Members'} value={members.length.toLocaleString()} detail={`${activeMembers.toLocaleString()} active member records`} icon={Users} />
         {currentMemberships === null ? <MetricSkeleton title="Active memberships" /> : <MetricCard title="Active memberships" value={currentMemberships.length.toLocaleString()} detail="Active status within the plan dates" icon={CreditCard} />}
         {todayAttendance === null ? <MetricSkeleton title="Today's attendance" /> : <MetricCard title="Today's attendance" value={todayAttendance.length.toLocaleString()} detail="Check-ins recorded in your local day" icon={CalendarCheck2} />}
-        {!canViewFinancialReport ? (
+        {isTrainer ? null : !canViewFinancialReport ? (
           <MetricCard title="Revenue collected" value="Restricted" detail="Financial summary is available to gym owners." icon={LockKeyhole} />
         ) : financialQuery.isPending ? <MetricSkeleton title="Revenue collected" /> : financialQuery.isError ? (
           <MetricCard title="Revenue collected" value="Unavailable" detail={getErrorMessage(financialQuery.error)} icon={Wallet} footer={<Button className="mt-2 h-8 px-2 text-xs" variant="secondary" onClick={() => void financialQuery.refetch()}>Retry report</Button>} />
@@ -249,7 +255,7 @@ export function OperationalOverviewPage() {
         <CardContent className="p-5 sm:p-6">
           <div className="mb-5">
             <h2 className="text-base font-semibold text-zinc-950">Recent activity</h2>
-            <p className="mt-1 text-sm text-zinc-500">{canViewAuditLog ? 'Recent audit events for this gym.' : 'Recent member, membership, attendance and payment records.'}</p>
+            <p className="mt-1 text-sm text-zinc-500">{canViewAuditLog ? 'Recent audit events for this gym.' : canViewPayments ? 'Recent member, membership, attendance and payment records.' : 'Recent assigned member, membership, and attendance records.'}</p>
           </div>
           {canViewAuditLog && auditQuery.isPending ? <LoadingState label="Loading audit activity…" /> : canViewAuditLog && auditQuery.isError ? (
             <ErrorState title="Audit activity is unavailable" message={getErrorMessage(auditQuery.error)} onRetry={() => void auditQuery.refetch()} />

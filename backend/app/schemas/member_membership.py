@@ -36,3 +36,16 @@ class MemberMembershipResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+class MemberMembershipTrainerResponse(BaseModel):
+    id: UUID
+    gym_id: UUID
+    member_id: UUID
+    plan_id: UUID
+    start_date: datetime
+    end_date: datetime
+    status: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+

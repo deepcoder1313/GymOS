@@ -7,7 +7,7 @@ import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/field'
-import { useCreateMember, useMembers, useUpdateMember } from '@/hooks/queries'
+import { useCreateMember, useMembers, useStaff, useUpdateMember } from '@/hooks/queries'
 import { getErrorMessage } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
 import { can } from '@/lib/permissions'
@@ -23,13 +23,20 @@ type MemberFilter = 'all' | 'active' | 'inactive'
 export function MembersPage() {
   usePageTitle('Members')
   const profile = useAuthStore((state) => state.profile)
+  const canWrite = can(profile?.role, 'members:write')
+  const canManageTrainer = profile?.role === 'owner' && can(profile?.role, 'staff:read')
+  const isTrainer = profile?.role === 'trainer'
   const membersQuery = useMembers()
+  const staffQuery = useStaff(canManageTrainer)
   const createMutation = useCreateMember()
   const updateMutation = useUpdateMember()
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<MemberFilter>('all')
   const [formTarget, setFormTarget] = useState<Member | 'create' | null>(null)
-  const canWrite = can(profile?.role, 'members:write')
+  const trainerNames = useMemo(
+    () => new Map((staffQuery.data ?? []).filter((item) => item.role === 'trainer').map((item) => [item.user_id, item.full_name])),
+    [staffQuery.data],
+  )
 
   const visibleMembers = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase()
@@ -63,7 +70,7 @@ export function MembersPage() {
         <div>
           <p className="text-sm font-medium text-accent">GYMOS WORKSPACE</p>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight text-zinc-950 sm:text-3xl">Members</h1>
-          <p className="mt-2 text-sm text-zinc-500">Search and manage member records for this gym.</p>
+          <p className="mt-2 text-sm text-zinc-500">{isTrainer ? 'View members assigned to you.' : 'Search and manage member records for this gym.'}</p>
         </div>
         {canWrite ? <Button onClick={() => setFormTarget('create')}><UserPlus size={16} /> Add member</Button> : null}
       </div>
@@ -103,6 +110,7 @@ export function MembersPage() {
                   <tr>
                     <th scope="col" className="px-4 py-3">Member</th>
                     <th scope="col" className="px-4 py-3">Phone</th>
+                    {canManageTrainer ? <th scope="col" className="px-4 py-3">Trainer</th> : null}
                     <th scope="col" className="px-4 py-3">Joined</th>
                     <th scope="col" className="px-4 py-3">Status</th>
                     <th scope="col" className="px-4 py-3 text-right">Details</th>
@@ -116,6 +124,7 @@ export function MembersPage() {
                         <p className="mt-0.5 max-w-64 truncate text-xs text-zinc-500">{member.email || 'No email provided'}</p>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-zinc-600">{member.phone}</td>
+                      {canManageTrainer ? <td className="whitespace-nowrap px-4 py-3.5 text-zinc-600">{member.trainer_user_id ? trainerNames.get(member.trainer_user_id) ?? 'Assigned' : 'Unassigned'}</td> : null}
                       <td className="whitespace-nowrap px-4 py-3.5 text-zinc-600">{formatDate(member.joined_at)}</td>
                       <td className="px-4 py-3.5"><StatusBadge tone={member.is_active ? 'positive' : 'neutral'}>{member.is_active ? 'Active' : 'Inactive'}</StatusBadge></td>
                       <td className="px-4 py-3.5 text-right"><Button asChild variant="ghost" size="sm"><Link to={`/app/members/${member.id}`}>View</Link></Button></td>

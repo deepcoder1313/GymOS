@@ -1,10 +1,14 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
+import pytest
 from sqlalchemy import select
 
 from app.core.security import create_access_token, hash_password
 from app.models import AuditLog, Gym, GymUser, Member, Payment, User
+
+
+pytestmark = pytest.mark.db
 
 
 def _register_gym(client, *, gym_name: str, full_name: str, email: str, password: str = "OwnerPass123!"):
@@ -154,7 +158,12 @@ def test_owner_can_create_multiple_managers_and_receptionists_and_manage_staff(c
     mgr2_user = db_session.scalar(select(User).where(User.email == "mgr2@alpha-gym.com"))
     mgr2_gu = db_session.scalar(select(GymUser).where(GymUser.user_id == mgr2_user.id))
     stale_token = create_access_token(
-        {"sub": str(mgr2_user.id), "gym_id": str(mgr2_gu.gym_id), "role": "manager"}
+        {
+            "sub": str(mgr2_user.id),
+            "gym_id": str(mgr2_gu.gym_id),
+            "auth_scope": "gym",
+            "role": "manager",
+        }
     )
     assert client.get("/members/", headers=_auth_header(stale_token)).status_code == 403
 
@@ -195,6 +204,7 @@ def test_super_admin_platform_controls_and_isolation_from_gym_roles(client, db_s
     sa_me = client.get("/auth/me", headers=_auth_header(sa_token))
     assert sa_me.status_code == 200
     assert sa_me.json()["role"] == "super_admin"
+    assert sa_me.json()["auth_scope"] == "platform"
     assert sa_me.json()["is_super_admin"] is True
     assert sa_me.json()["gym_id"] is None
 
@@ -206,16 +216,73 @@ def test_super_admin_platform_controls_and_isolation_from_gym_roles(client, db_s
 
     # Gym Owner cannot access /admin/gyms
     assert client.get("/admin/gyms", headers=_auth_header(owner_token)).status_code == 403
+    assert client.get("/members/", headers=_auth_header(owner_token)).status_code == 200
+
+    # Missing and invalid credentials are rejected by all platform routes.
+    assert client.get("/admin/gyms").status_code == 401
+    assert client.get(
+        "/admin/gyms",
+        headers=_auth_header("not-a-valid-token"),
+    ).status_code == 401
+
+    # Managers and Receptionists remain gym-scoped and retain gym operations.
+    manager_created = client.post(
+        "/staff/",
+        headers=_auth_header(owner_token),
+        json={
+            "full_name": "Beta Manager",
+            "email": "manager@beta-gym.com",
+            "password": "StaffPass123!",
+            "role": "manager",
+        },
+    )
+    assert manager_created.status_code == 201, manager_created.text
+    receptionist_created = client.post(
+        "/staff/",
+        headers=_auth_header(owner_token),
+        json={
+            "full_name": "Beta Receptionist",
+            "email": "receptionist@beta-gym.com",
+            "password": "StaffPass123!",
+            "role": "receptionist",
+        },
+    )
+    assert receptionist_created.status_code == 201, receptionist_created.text
+
+    manager_token = _login(
+        client,
+        "manager@beta-gym.com",
+        "StaffPass123!",
+    ).json()["access_token"]
+    receptionist_token = _login(
+        client,
+        "receptionist@beta-gym.com",
+        "StaffPass123!",
+    ).json()["access_token"]
+    for staff_token in (manager_token, receptionist_token):
+        assert client.get("/admin/gyms", headers=_auth_header(staff_token)).status_code == 403
+        assert client.get("/members/", headers=_auth_header(staff_token)).status_code == 200
 
     # Forged tokens claiming super_admin for non-super-admin user are rejected
     owner_user = db_session.scalar(select(User).where(User.email == "owner@beta-gym.com"))
     forged_sa_no_gym = create_access_token(
-        {"sub": str(owner_user.id), "role": "super_admin", "is_super_admin": True}
+        {
+            "sub": str(owner_user.id),
+            "auth_scope": "platform",
+            "role": "super_admin",
+            "is_super_admin": True,
+        }
     )
     assert client.get("/admin/gyms", headers=_auth_header(forged_sa_no_gym)).status_code == 401
 
     forged_sa_with_gym = create_access_token(
-        {"sub": str(owner_user.id), "gym_id": gym_id, "role": "super_admin", "is_super_admin": True}
+        {
+            "sub": str(owner_user.id),
+            "gym_id": gym_id,
+            "auth_scope": "gym",
+            "role": "super_admin",
+            "is_super_admin": True,
+        }
     )
     assert client.get("/admin/gyms", headers=_auth_header(forged_sa_with_gym)).status_code == 403
 
@@ -232,6 +299,49 @@ def test_super_admin_platform_controls_and_isolation_from_gym_roles(client, db_s
 
     # Super Admin without gym_id context cannot hit gym-scoped operational endpoints
     assert client.get("/members/", headers=_auth_header(sa_token)).status_code == 403
+
+
+def test_super_admin_with_gym_membership_is_limited_to_gym_scope(client, db_session):
+    owner_token = _register_gym(
+        client,
+        gym_name="Scoped Gym",
+        full_name="Scoped Owner",
+        email="owner@scoped-gym.com",
+    )
+    gym_id = client.get("/auth/me", headers=_auth_header(owner_token)).json()["gym_id"]
+
+    super_admin = User(
+        full_name="Scoped Platform Admin",
+        email="superadmin@scoped-gym.com",
+        hashed_password=hash_password("PlatformPass123!"),
+        is_active=True,
+        is_super_admin=True,
+    )
+    db_session.add(super_admin)
+    db_session.flush()
+    db_session.add(
+        GymUser(
+            gym_id=UUID(gym_id),
+            user_id=super_admin.id,
+            role="manager",
+            is_active=True,
+        )
+    )
+    db_session.commit()
+
+    login = _login(client, "superadmin@scoped-gym.com", "PlatformPass123!")
+    assert login.status_code == 200, login.text
+    gym_token = login.json()["access_token"]
+
+    me = client.get("/auth/me", headers=_auth_header(gym_token))
+    assert me.status_code == 200
+    assert me.json()["auth_scope"] == "gym"
+    assert me.json()["gym_id"] == gym_id
+    assert me.json()["role"] == "manager"
+    assert me.json()["is_super_admin"] is False
+
+    assert client.get("/admin/gyms", headers=_auth_header(gym_token)).status_code == 403
+    assert client.get("/members/", headers=_auth_header(gym_token)).status_code == 200
 
 
 def test_expense_and_financial_report_rbac_with_audit_diffs(client, db_session):

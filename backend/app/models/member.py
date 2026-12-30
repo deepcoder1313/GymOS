@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import String, DateTime, Boolean, ForeignKey, Text
+from sqlalchemy import String, DateTime, Boolean, ForeignKey, ForeignKeyConstraint, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -10,6 +10,14 @@ from app.db.database import Base
 
 class Member(Base):
     __tablename__ = "members"
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["gym_id", "trainer_user_id"],
+            ["gym_users.gym_id", "gym_users.user_id"],
+            name="fk_members_trainer_gym_user",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -21,6 +29,12 @@ class Member(Base):
         UUID(as_uuid=True),
         ForeignKey("gyms.id"),
         nullable=False,
+        index=True,
+    )
+
+    trainer_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
         index=True,
     )
 

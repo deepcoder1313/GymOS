@@ -122,7 +122,7 @@ export const staffCreateSchema = z.object({
 })
 
 export const staffUpdateSchema = z.object({
-  role: z.enum(['manager', 'receptionist']),
+  role: z.enum(['manager', 'receptionist', 'trainer']),
   is_active: z.boolean(),
 })
 

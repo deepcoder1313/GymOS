@@ -12,6 +12,7 @@ from app.api.routes.attendance import router as attendance_router
 from app.api.routes.expenses import router as expenses_router
 from app.api.routes.notifications import router as notifications_router
 from app.api.routes.audit_logs import router as audit_logs_router
+from app.api.routes.trainer_onboarding import router as trainer_onboarding_router
 
 
 app = FastAPI(
@@ -32,6 +33,7 @@ app.include_router(attendance_router)
 app.include_router(expenses_router)
 app.include_router(notifications_router)
 app.include_router(audit_logs_router)
+app.include_router(trainer_onboarding_router)
 
 
 @app.get("/")

@@ -1,3 +1,10 @@
+"""Real PostgreSQL integration coverage for tenant RLS and signed context.
+
+These tests require the approved disposable local test database and current C3
+schema. API-only checks are useful, but only these SQL assertions exercise RLS.
+They were not executed during the source-only security remediation.
+"""
+
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -5,7 +12,11 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 
+from app.db.database import set_tenant_context
 from app.models import Member
+
+
+pytestmark = pytest.mark.db
 
 
 def _auth_header(token: str) -> dict[str, str]:
@@ -168,6 +179,7 @@ def _seed_two_gyms(client):
 
     gym_a = {
         "token": token_a,
+        "owner_user_id": client.get("/auth/me", headers=_auth_header(token_a)).json()["id"],
         "gym_id": member_a["gym_id"],
         "staff": staff_a,
         "member": member_a,
@@ -180,6 +192,7 @@ def _seed_two_gyms(client):
     }
     gym_b = {
         "token": token_b,
+        "owner_user_id": client.get("/auth/me", headers=_auth_header(token_b)).json()["id"],
         "gym_id": member_b["gym_id"],
         "staff": staff_b,
         "member": member_b,
@@ -276,48 +289,148 @@ def test_cross_tenant_isolation_bidirectional_via_api(client):
     _assert_bidirectional_isolation(client, gym_b, gym_a)
 
 
-def test_postgres_rls_enforced_at_database_layer(client, db_session):
-    gym_a, gym_b = _seed_two_gyms(client)
-
-    # Query members WITHOUT an ORM WHERE filter under gymos_app + Gym A context
-    db_session.execute(text("SET LOCAL ROLE gymos_app"))
-    db_session.execute(
-        text("SELECT set_config('app.current_gym_id', :gid, true)"),
-        {"gid": gym_a["gym_id"]},
+def _apply_signed_owner_context(db_session, gym):
+    set_tenant_context(
+        db_session,
+        gym["gym_id"],
+        gym["owner_user_id"],
+        user_role="owner",
     )
-    visible_members = db_session.query(Member).all()
-    assert len(visible_members) == 1
-    assert str(visible_members[0].gym_id) == gym_a["gym_id"]
 
-    # Attempting to insert a member with Gym B's gym_id while context is Gym A fails RLS WITH CHECK
+
+def _assert_runtime_delete_privilege_denied(db_session, member_id):
+    with pytest.raises(ProgrammingError) as exc_info:
+        db_session.execute(
+            text("DELETE FROM members WHERE id = :member_id"),
+            {"member_id": member_id},
+        )
+    original = exc_info.value.orig
+    assert getattr(original, "sqlstate", None) == "42501"
+    assert "permission denied for table members" in str(original).lower()
+    db_session.rollback()
+
+
+def _assert_cross_gym_database_fence(db_session, actor, target):
+    _apply_signed_owner_context(db_session, actor)
+    assert db_session.execute(
+        text("SELECT id FROM members WHERE id = :member_id"),
+        {"member_id": target["member"]["id"]},
+    ).first() is None
+    assert db_session.execute(
+        text("UPDATE members SET full_name = 'cross-gym-change' WHERE id = :member_id"),
+        {"member_id": target["member"]["id"]},
+    ).rowcount == 0
+    _assert_runtime_delete_privilege_denied(
+        db_session, target["member"]["id"]
+    )
+    _apply_signed_owner_context(db_session, actor)
     with pytest.raises(ProgrammingError):
         db_session.execute(
             text(
-                "INSERT INTO members (id, gym_id, full_name, phone, is_active, joined_at) "
-                "VALUES (gen_random_uuid(), :bad_gid, 'Bypass Attempt', '9999999999', true, now())"
+                "INSERT INTO members "
+                "(id, gym_id, full_name, phone, is_active, joined_at) "
+                "VALUES (gen_random_uuid(), :gym_id, 'Cross-gym insert', :phone, true, now())"
             ),
-            {"bad_gid": gym_b["gym_id"]},
+            {"gym_id": target["gym_id"], "phone": "991" + target["member"]["id"][-7:]},
         )
     db_session.rollback()
 
-    # alembic_version is completely inaccessible to gymos_app
-    db_session.execute(text("SET LOCAL ROLE gymos_app"))
+
+def test_postgres_rls_enforces_cross_gym_crud_in_both_directions(client, db_session):
+    gym_a, gym_b = _seed_two_gyms(client)
+    _assert_cross_gym_database_fence(db_session, gym_a, gym_b)
+    _assert_cross_gym_database_fence(db_session, gym_b, gym_a)
+
+    _apply_signed_owner_context(db_session, gym_a)
+    visible_members = db_session.query(Member).all()
+    assert all(str(member.gym_id) == gym_a["gym_id"] for member in visible_members)
+
     with pytest.raises(ProgrammingError):
-        db_session.execute(text("SELECT version_num FROM alembic_version")).fetchall()
+        db_session.execute(
+            text("SELECT hashed_password FROM users WHERE id = :user_id"),
+            {"user_id": gym_a["owner_user_id"]},
+        ).first()
     db_session.rollback()
 
-    # gymos_app cannot DELETE from audit_logs, expenses, or payments
+
+def test_postgres_rls_rejects_tampered_signed_tenant_context(client, db_session):
+    gym_a, gym_b = _seed_two_gyms(client)
+    _apply_signed_owner_context(db_session, gym_a)
+    db_session.execute(
+        text(
+            "SELECT set_config('app.current_gym_id', :gym_id, true), "
+            "set_config('app.current_user_id', :user_id, true)"
+        ),
+        {"gym_id": gym_b["gym_id"], "user_id": gym_b["owner_user_id"]},
+    )
+    assert db_session.execute(
+        text("SELECT id FROM members WHERE id = :member_id"),
+        {"member_id": gym_b["member"]["id"]},
+    ).first() is None
+    assert db_session.execute(
+        text("UPDATE members SET full_name = 'tampered' WHERE id = :member_id"),
+        {"member_id": gym_b["member"]["id"]},
+    ).rowcount == 0
+    _assert_runtime_delete_privilege_denied(
+        db_session, gym_b["member"]["id"]
+    )
+    db_session.rollback()
+
+    # A caller holding only the runtime SQL credential can SET arbitrary GUC
+    # text, but cannot produce a valid HMAC context and therefore sees no rows.
     db_session.execute(text("SET LOCAL ROLE gymos_app"))
     db_session.execute(
-        text("SELECT set_config('app.current_gym_id', :gid, true)"),
-        {"gid": gym_a["gym_id"]},
+        text(
+            "SELECT set_config('app.current_gym_id', :gym_id, true), "
+            "set_config('app.current_user_id', :user_id, true), "
+            "set_config('app.current_user_role', 'owner', true), "
+            "set_config('app.creating_user_id', '', true)"
+        ),
+        {"gym_id": gym_b["gym_id"], "user_id": gym_b["owner_user_id"]},
     )
-    for table_name in ("audit_logs", "expenses", "payments"):
-        with pytest.raises(ProgrammingError):
-            db_session.execute(text(f"DELETE FROM {table_name}"))
-        db_session.rollback()
-        db_session.execute(text("SET LOCAL ROLE gymos_app"))
+    assert db_session.execute(text("SELECT id FROM members")).all() == []
+    db_session.rollback()
+
+
+def test_runtime_sql_cannot_promote_staff_to_owner(client, db_session):
+    gym_a, _ = _seed_two_gyms(client)
+    _apply_signed_owner_context(db_session, gym_a)
+    with pytest.raises(ProgrammingError):
         db_session.execute(
-            text("SELECT set_config('app.current_gym_id', :gid, true)"),
-            {"gid": gym_a["gym_id"]},
+            text("UPDATE gym_users SET role = 'owner' WHERE id = :staff_id"),
+            {"staff_id": gym_a["staff"]["id"]},
         )
+    db_session.rollback()
+
+
+def test_runtime_sql_staff_writes_require_owner_context(client, db_session):
+    gym_a, _ = _seed_two_gyms(client)
+    receptionist_response = client.post(
+        "/staff/",
+        headers=_auth_header(gym_a["token"]),
+        json={
+            "full_name": "Receptionist A",
+            "email": "receptionista@gyma.com",
+            "password": "PasswordA123!",
+            "role": "receptionist",
+        },
+    )
+    assert receptionist_response.status_code == 201
+    receptionist = receptionist_response.json()
+
+    # The database receives a signed role context from the trusted FastAPI
+    # process. Manager and Receptionist contexts cannot change staff rows even
+    # to another non-privileged role; the Owner API remains the authorized path.
+    for actor in (gym_a["staff"], receptionist):
+        set_tenant_context(
+            db_session,
+            gym_a["gym_id"],
+            user_id=actor["user_id"],
+            user_role=actor["role"],
+        )
+        result = db_session.execute(
+            text("UPDATE gym_users SET role = 'receptionist' WHERE id = :staff_id"),
+            {"staff_id": actor["id"]},
+        )
+        assert result.rowcount == 0
+        db_session.rollback()

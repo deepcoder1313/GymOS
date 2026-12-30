@@ -1,66 +1,32 @@
-import os
+"""Explicit, non-autouse fixtures for separately authorized DB tests."""
+
 import sys
 from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
-from fastapi.testclient import TestClient
-from sqlalchemy import text
 
-# Ensure backend/ is importable regardless of pytest invocation working directory.
+
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-# Configure isolated local Docker test database BEFORE importing app modules.
-os.environ["DB_HOST"] = os.environ.get("TEST_DB_HOST", "127.0.0.1")
-os.environ["DB_PORT"] = os.environ.get("TEST_DB_PORT", "55432")
-os.environ["DB_USER"] = os.environ.get("TEST_DB_USER", "postgres")
-os.environ["DB_PASSWORD"] = os.environ.get("TEST_DB_PASSWORD", "gymos_test_pw")
-os.environ["DB_NAME"] = os.environ.get("TEST_DB_NAME", "gymos_test")
-os.environ["SECRET_KEY"] = os.environ.get(
-    "TEST_SECRET_KEY",
-    "test-only-jwt-signing-key-never-use-in-production-0123456789abcdef",
-)
 
-# Safety guard: refuse to run automated tests against any Supabase or non-local host.
-_host = os.environ["DB_HOST"].lower()
-if "supabase" in _host or _host not in {"127.0.0.1", "localhost"}:
-    raise RuntimeError(f"Refusing to run tests against non-local DB_HOST={_host!r}")
+def _require_profile(request, profile: str) -> None:
+    from app.db.safety import require_database_test_profile
 
-from app.db.database import SessionLocal, engine  # noqa: E402
-from app.main import app  # noqa: E402
-
-
-@pytest.fixture(scope="session", autouse=True)
-def apply_test_migrations():
-    """Run all Alembic migrations cleanly against the local Docker test DB."""
-    alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
-    alembic_cfg.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
-    command.upgrade(alembic_cfg, "head")
-    yield
-    engine.dispose()
-
-
-@pytest.fixture(autouse=True)
-def clean_database():
-    """Truncate all application tables between tests for deterministic isolation."""
-    yield
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "TRUNCATE TABLE "
-                "audit_logs, notifications, expenses, attendance, "
-                "payments, member_memberships, membership_plans, members, "
-                "gym_users, users, gyms "
-                "RESTART IDENTITY CASCADE"
-            )
-        )
+    if request.config.getoption("--db-profile") != profile:
+        raise RuntimeError(f"This fixture requires --db-profile={profile}")
+    require_database_test_profile(profile)
 
 
 @pytest.fixture
-def db_session():
+def db_session(request):
+    """Open one explicitly authorized tenant-role session; perform no cleanup."""
+    _require_profile(request, "tenant")
+    from app.db.database import SessionLocal
+    from app.db.safety import verify_test_database_identity
+
+    verify_test_database_identity("APP")
     session = SessionLocal()
     try:
         yield session
@@ -69,6 +35,54 @@ def db_session():
 
 
 @pytest.fixture
-def client():
+def platform_db_session(request):
+    _require_profile(request, "tenant")
+    from app.db.database import PlatformSessionLocal
+    from app.db.safety import verify_test_database_identity
+
+    verify_test_database_identity("PLATFORM")
+    session = PlatformSessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+@pytest.fixture
+def client(request):
+    """Create a test client only under the separately authorized tenant profile."""
+    _require_profile(request, "tenant")
+    from fastapi.testclient import TestClient
+
+    from app.db.safety import verify_test_database_identity
+    from app.main import app
+
+    verify_test_database_identity("APP")
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def apply_test_migrations(request):
+    """Run Alembic only when an explicitly marked migration test requests it."""
+    _require_profile(request, "migrations")
+    from alembic import command
+    from alembic.config import Config
+
+    from app.db.migration_database import get_migration_engine
+
+    engine = get_migration_engine()
+    connection = None
+    try:
+        connection = engine.connect()
+        alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+        alembic_cfg.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+        # env.py verifies this exact connection, applies SET LOCAL ROLE, and
+        # passes it through to Alembic. No separate preflight engine is opened.
+        alembic_cfg.attributes["connection"] = connection
+        command.upgrade(alembic_cfg, "head")
+        yield
+    finally:
+        if connection is not None:
+            connection.close()
+        engine.dispose()

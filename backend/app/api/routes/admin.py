@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.permissions import require_super_admin
-from app.db.database import get_db
+from app.db.database import get_platform_db
 from app.models import Gym
 
 router = APIRouter(
@@ -33,7 +33,7 @@ class GymStatusUpdate(BaseModel):
 
 @router.get("/gyms", response_model=list[GymSummaryResponse])
 def list_all_gyms(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_platform_db),
     current_user: dict = Depends(require_super_admin),
 ):
     return db.scalars(select(Gym).order_by(Gym.created_at.desc())).all()
@@ -42,7 +42,7 @@ def list_all_gyms(
 @router.get("/gyms/{gym_id}", response_model=GymSummaryResponse)
 def get_gym_detail(
     gym_id: UUID,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_platform_db),
     current_user: dict = Depends(require_super_admin),
 ):
     gym = db.get(Gym, gym_id)
@@ -58,7 +58,7 @@ def get_gym_detail(
 def update_gym_status(
     gym_id: UUID,
     data: GymStatusUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_platform_db),
     current_user: dict = Depends(require_super_admin),
 ):
     gym = db.get(Gym, gym_id)

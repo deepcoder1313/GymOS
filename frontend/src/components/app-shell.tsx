@@ -10,14 +10,14 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useUiStore } from '@/stores/ui-store'
 import { cn } from '@/lib/utils'
 
-type NavItem = { title: string; path: string; permission?: Ability; icon: typeof LayoutDashboard }
+type NavItem = { title: string; path: string; permission?: Ability | readonly Ability[]; icon: typeof LayoutDashboard }
 
 const gymNavigation: NavItem[] = [
   { title: 'Overview', path: '/app', icon: LayoutDashboard },
   { title: 'Members', path: '/app/members', permission: 'members:read', icon: Users },
   { title: 'Plans', path: '/app/plans', permission: 'plans:read', icon: Dumbbell },
   { title: 'Memberships', path: '/app/memberships', permission: 'memberships:read', icon: ClipboardList },
-  { title: 'Attendance', path: '/app/attendance', permission: 'attendance:manage', icon: Activity },
+  { title: 'Attendance', path: '/app/attendance', permission: ['attendance:read', 'attendance:manage'], icon: Activity },
   { title: 'Payments', path: '/app/payments', permission: 'payments:read', icon: BadgeDollarSign },
   { title: 'Expenses', path: '/app/expenses', permission: 'expenses:read', icon: Receipt },
   { title: 'Notifications', path: '/app/notifications', icon: Bell },
@@ -40,7 +40,12 @@ function Sidebar({ platform }: { platform: boolean }) {
   const toggleCollapsed = useUiStore((state) => state.toggleCollapsed)
   const items = platform
     ? [{ title: 'Gyms', path: '/platform/gyms', icon: Building2 }]
-    : gymNavigation.filter((item) => !item.permission || (profile?.role && can(profile.role, item.permission)))
+    : gymNavigation.filter((item) => {
+        if (!item.permission) return true
+        if (!profile?.role) return false
+        const required = Array.isArray(item.permission) ? item.permission : [item.permission]
+        return required.some((ability) => can(profile.role, ability))
+      })
 
   return (
     <>

@@ -25,9 +25,10 @@ api.interceptors.request.use((config) => {
   const request = config as RequestConfig
   const url = request.url ?? ''
   const isCredentialExchange = url.includes('/auth/login') || url.includes('/auth/register')
+  const isPublicTrainerActivation = url.includes('/trainer-onboarding/') && (url.endsWith('/send-otp') || url.endsWith('/verify'))
   const token = useAuthStore.getState().token
 
-  if (token && !isCredentialExchange) {
+  if (token && !isCredentialExchange && !isPublicTrainerActivation) {
     const claims = decodeAccessToken(token)
     if (!claims || claims.exp * 1000 <= Date.now()) {
       expireSession()

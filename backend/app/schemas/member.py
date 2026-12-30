@@ -13,6 +13,7 @@ class MemberCreate(BaseModel):
     date_of_birth: datetime | None = None
     address: str | None = None
     emergency_contact: str | None = Field(default=None, max_length=20)
+    trainer_user_id: UUID | None = None
 
 
 class MemberUpdate(BaseModel):
@@ -23,12 +24,14 @@ class MemberUpdate(BaseModel):
     date_of_birth: datetime | None = None
     address: str | None = None
     emergency_contact: str | None = Field(default=None, max_length=20)
+    trainer_user_id: UUID | None = None
     is_active: bool | None = None
 
 
 class MemberResponse(BaseModel):
     id: UUID
     gym_id: UUID
+    trainer_user_id: UUID | None = None
     full_name: str
     email: str | None
     phone: str

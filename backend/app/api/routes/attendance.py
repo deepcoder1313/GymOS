@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.models import Attendance, Member
 from app.core.dependencies import get_current_gym_id
-from app.core.permissions import Permission, require_permissions
+from app.core.permissions import Permission, require_permissions, require_any_permissions
 from app.schemas.attendance import AttendanceResponse
 
 router = APIRouter(
@@ -111,12 +111,23 @@ def list_attendance(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_permissions(Permission.ATTENDANCE_MANAGE)
+        require_any_permissions(Permission.ATTENDANCE_READ, Permission.ATTENDANCE_MANAGE)
     ),
 ):
-    return db.query(Attendance).filter(
+    query = db.query(Attendance).join(
+        Member,
+        (Member.id == Attendance.member_id)
+        & (Member.gym_id == Attendance.gym_id),
+    ).filter(
         Attendance.gym_id == gym_id
-    ).order_by(Attendance.check_in.desc()).all()
+    )
+
+    if current_user.get("role") == "trainer":
+        query = query.filter(
+            Member.trainer_user_id == current_user["user"].id
+        )
+
+    return query.order_by(Attendance.check_in.desc()).all()
 
 
 # GET ATTENDANCE BY ID
@@ -129,13 +140,24 @@ def get_attendance(
     db: Session = Depends(get_db),
     gym_id: UUID = Depends(get_current_gym_id),
     current_user: dict = Depends(
-        require_permissions(Permission.ATTENDANCE_MANAGE)
+        require_any_permissions(Permission.ATTENDANCE_READ, Permission.ATTENDANCE_MANAGE)
     ),
 ):
-    attendance = db.query(Attendance).filter(
+    query = db.query(Attendance).join(
+        Member,
+        (Member.id == Attendance.member_id)
+        & (Member.gym_id == Attendance.gym_id),
+    ).filter(
         Attendance.id == attendance_id,
         Attendance.gym_id == gym_id,
-    ).first()
+    )
+
+    if current_user.get("role") == "trainer":
+        query = query.filter(
+            Member.trainer_user_id == current_user["user"].id
+        )
+
+    attendance = query.first()
 
     if not attendance:
         raise HTTPException(

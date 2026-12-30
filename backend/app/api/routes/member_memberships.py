@@ -17,6 +17,7 @@ from app.schemas.member_membership import (
     MemberMembershipCreate,
     MemberMembershipUpdate,
     MemberMembershipResponse,
+    MemberMembershipTrainerResponse,
 )
 from app.core.dependencies import get_current_gym_id
 from app.core.permissions import Permission, require_permissions
@@ -121,7 +122,7 @@ def create_membership(
 # LIST MEMBERSHIPS
 @router.get(
     "/",
-    response_model=list[MemberMembershipResponse],
+    response_model=list[MemberMembershipResponse | MemberMembershipTrainerResponse],
 )
 def list_memberships(
     db: Session = Depends(get_db),
@@ -130,17 +131,32 @@ def list_memberships(
         require_permissions(Permission.MEMBERSHIPS_READ)
     ),
 ):
-    return db.query(MemberMembership).filter(
+    query = db.query(MemberMembership).join(
+        Member,
+        (Member.id == MemberMembership.member_id)
+        & (Member.gym_id == MemberMembership.gym_id),
+    ).filter(
         MemberMembership.gym_id == gym_id
-    ).order_by(
-        MemberMembership.created_at.desc()
-    ).all()
+    )
+
+    if current_user.get("role") == "trainer":
+        query = query.filter(
+            Member.trainer_user_id == current_user["user"].id
+        )
+        return [
+            MemberMembershipTrainerResponse.model_validate(item)
+            for item in query.order_by(
+                MemberMembership.created_at.desc()
+            ).all()
+        ]
+
+    return query.order_by(MemberMembership.created_at.desc()).all()
 
 
 # GET MEMBERSHIP BY ID
 @router.get(
     "/{membership_id}",
-    response_model=MemberMembershipResponse,
+    response_model=MemberMembershipResponse | MemberMembershipTrainerResponse,
 )
 def get_membership(
     membership_id: UUID,
@@ -150,16 +166,30 @@ def get_membership(
         require_permissions(Permission.MEMBERSHIPS_READ)
     ),
 ):
-    membership = db.query(MemberMembership).filter(
+    query = db.query(MemberMembership).join(
+        Member,
+        (Member.id == MemberMembership.member_id)
+        & (Member.gym_id == MemberMembership.gym_id),
+    ).filter(
         MemberMembership.id == membership_id,
         MemberMembership.gym_id == gym_id,
-    ).first()
+    )
+
+    if current_user.get("role") == "trainer":
+        query = query.filter(
+            Member.trainer_user_id == current_user["user"].id
+        )
+
+    membership = query.first()
 
     if not membership:
         raise HTTPException(
             status_code=404,
             detail="Membership not found",
         )
+
+    if current_user.get("role") == "trainer":
+        return MemberMembershipTrainerResponse.model_validate(membership)
 
     return membership
 

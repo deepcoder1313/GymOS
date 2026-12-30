@@ -18,7 +18,7 @@ class GymUser(Base):
             name="uq_gym_user",
         ),
         CheckConstraint(
-            "role IN ('owner', 'manager', 'receptionist')",
+            "role IN ('owner', 'manager', 'receptionist', 'trainer')",
             name="ck_gym_users_role",
         ),
     )

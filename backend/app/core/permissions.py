@@ -2,13 +2,14 @@ from enum import Enum
 
 from fastapi import Depends, HTTPException, status
 
-from app.core.dependencies import get_current_user
+from app.core.dependencies import get_current_user, get_platform_current_user
 
 
 class GymRole(str, Enum):
     OWNER = "owner"
     MANAGER = "manager"
     RECEPTIONIST = "receptionist"
+    TRAINER = "trainer"
 
 
 class Permission(str, Enum):
@@ -21,6 +22,7 @@ class Permission(str, Enum):
     MEMBERS_READ = "members:read"
     MEMBERS_WRITE = "members:write"
     MEMBERS_DEACTIVATE = "members:deactivate"
+    ATTENDANCE_READ = "attendance:read"
     ATTENDANCE_MANAGE = "attendance:manage"
 
     # Plans & memberships
@@ -80,6 +82,11 @@ ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.PAYMENTS_READ,
         Permission.PAYMENTS_CREATE,
     },
+    GymRole.TRAINER.value: {
+        Permission.MEMBERS_READ,
+        Permission.MEMBERSHIPS_READ,
+        Permission.ATTENDANCE_READ,
+    },
 }
 
 
@@ -119,10 +126,30 @@ def require_permissions(*required_permissions: Permission):
     return permission_checker
 
 
+
+def require_any_permissions(*required_permissions: Permission):
+    def permission_checker(
+        current_user: dict = Depends(get_current_user),
+    ):
+        role = current_user.get("role", "")
+        granted = ROLE_PERMISSIONS.get(role, set())
+        if not any(perm in granted for perm in required_permissions):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You don't have permission to access this resource",
+            )
+        return current_user
+
+    return permission_checker
+
 def require_super_admin(
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(get_platform_current_user),
 ):
-    if not current_user.get("is_super_admin"):
+    if (
+        current_user.get("auth_scope") != "platform"
+        or current_user.get("gym_id") is not None
+        or current_user.get("is_super_admin") is not True
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Super Admin privileges required",

@@ -15,6 +15,7 @@ export type MeResponse = {
 export type Member = {
   id: string
   gym_id: string
+  trainer_user_id: string | null
   full_name: string
   email: string | null
   phone: string
@@ -34,6 +35,7 @@ export type MemberPayload = {
   date_of_birth?: string | null
   address?: string | null
   emergency_contact?: string | null
+  trainer_user_id?: string | null
   is_active?: boolean
 }
 
@@ -68,7 +70,7 @@ export type MemberMembership = {
   plan_id: string
   start_date: string
   end_date: string
-  price: string | number
+  price?: string | number
   status: string
   created_at: string
 }
@@ -205,7 +207,7 @@ export type StaffMember = {
   user_id: string
   full_name: string
   email: string
-  role: 'manager' | 'receptionist' | string
+  role: 'owner' | 'manager' | 'receptionist' | 'trainer' | string
   is_active: boolean
   created_at: string
   updated_at: string
@@ -219,8 +221,35 @@ export type StaffCreatePayload = {
 }
 
 export type StaffUpdatePayload = {
-  role?: 'manager' | 'receptionist'
+  role?: 'manager' | 'receptionist' | 'trainer'
   is_active?: boolean
+}
+
+export type TrainerInvitation = {
+  id: string
+  gym_id: string
+  full_name: string
+  email: string
+  phone: string
+  status: 'pending' | 'consumed' | 'revoked' | 'expired'
+  expires_at: string
+  consumed_at: string | null
+  revoked_at: string | null
+  otp_sent_at: string | null
+  otp_send_count: number
+  created_at: string
+}
+
+export type TrainerInvitationCreatePayload = {
+  full_name: string
+  email: string
+  phone: string
+}
+
+export type TrainerInvitationCreated = {
+  id: string
+  activation_url: string
+  expires_in_minutes: number
 }
 
 export type PlatformGym = {

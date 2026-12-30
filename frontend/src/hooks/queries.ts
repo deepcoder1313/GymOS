@@ -19,6 +19,7 @@ import {
   listPayments,
   listPlans,
   listStaff,
+  listTrainerInvitations,
   listPlatformGyms,
   createPlan,
   updatePlan,
@@ -35,6 +36,8 @@ import {
   softDeleteExpense,
   createStaffMember,
   updateStaffMember,
+  createTrainerInvitation,
+  revokeTrainerInvitation,
   checkInMember,
   checkOutMember,
   markNotificationRead,
@@ -60,14 +63,15 @@ import type {
   PlanUpdatePayload,
   StaffCreatePayload,
   StaffUpdatePayload,
+  TrainerInvitationCreatePayload,
   NotificationPayload,
 } from '@/types/api'
 
-export function useMembers() {
+export function useMembers(enabled = true) {
   const { gymId } = useSession()
   return useQuery({
     queryKey: ['members', gymId],
-    enabled: Boolean(gymId),
+    enabled: Boolean(gymId) && enabled,
     queryFn: listMembers,
   })
 }
@@ -108,11 +112,11 @@ export function useMember(memberId: string | undefined) {
   })
 }
 
-export function usePlans() {
+export function usePlans(enabled = true) {
   const { gymId } = useSession()
   return useQuery({
     queryKey: ['plans', gymId],
-    enabled: Boolean(gymId),
+    enabled: Boolean(gymId) && enabled,
     queryFn: listPlans,
   })
 }
@@ -153,11 +157,11 @@ export function useDeactivatePlan() {
   })
 }
 
-export function useMemberships() {
+export function useMemberships(enabled = true) {
   const { gymId } = useSession()
   return useQuery({
     queryKey: ['memberships', gymId],
-    enabled: Boolean(gymId),
+    enabled: Boolean(gymId) && enabled,
     queryFn: listMemberships,
   })
 }
@@ -208,11 +212,11 @@ export function useCancelMembership() {
   })
 }
 
-export function useAttendance() {
+export function useAttendance(enabled = true) {
   const { gymId } = useSession()
   return useQuery({
     queryKey: ['attendance', gymId],
-    enabled: Boolean(gymId),
+    enabled: Boolean(gymId) && enabled,
     queryFn: listAttendance,
   })
 }
@@ -244,11 +248,11 @@ export function useCheckOutMember() {
   })
 }
 
-export function usePayments() {
+export function usePayments(enabled = true) {
   const { gymId } = useSession()
   return useQuery({
     queryKey: ['payments', gymId],
-    enabled: Boolean(gymId),
+    enabled: Boolean(gymId) && enabled,
     queryFn: listPayments,
   })
 }
@@ -398,6 +402,39 @@ export function useUpdateStaffMember() {
     mutationFn: ({ staffId, payload }: { staffId: string; payload: StaffUpdatePayload }) => updateStaffMember(staffId, payload),
     onSuccess: async () => Promise.all([
       client.invalidateQueries({ queryKey: ['staff', gymId] }),
+      client.invalidateQueries({ queryKey: ['audit', gymId] }),
+    ]),
+  })
+}
+
+export function useTrainerInvitations(enabled = true) {
+  const { gymId } = useSession()
+  return useQuery({
+    queryKey: ['trainer-invitations', gymId],
+    enabled: Boolean(gymId) && enabled,
+    queryFn: listTrainerInvitations,
+  })
+}
+
+export function useCreateTrainerInvitation() {
+  const { gymId } = useSession()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: TrainerInvitationCreatePayload) => createTrainerInvitation(payload),
+    onSuccess: async () => Promise.all([
+      client.invalidateQueries({ queryKey: ['trainer-invitations', gymId] }),
+      client.invalidateQueries({ queryKey: ['audit', gymId] }),
+    ]),
+  })
+}
+
+export function useRevokeTrainerInvitation() {
+  const { gymId } = useSession()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (invitationId: string) => revokeTrainerInvitation(invitationId),
+    onSuccess: async () => Promise.all([
+      client.invalidateQueries({ queryKey: ['trainer-invitations', gymId] }),
       client.invalidateQueries({ queryKey: ['audit', gymId] }),
     ]),
   })
